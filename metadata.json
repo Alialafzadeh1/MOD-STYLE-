@@ -1,0 +1,6 @@
+{
+  "name": "MOD STYLE | مد استایل",
+  "description": "پلتفرم تخصصی رزرو نوبت آنلاین آرایشگاه مردانه لوکس مد استایل (MOD STYLE BARBERSHOP) با مدیریت ظرفیت صندلی‌ها، پنل مشتریان، داشبورد مدیریت و پیشنهاد هوشمند استایل.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

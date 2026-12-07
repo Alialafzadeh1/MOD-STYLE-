@@ -1,0 +1,49 @@
+{
+  "id": "/app",
+  "name": "MOD STYLE | مد استایل",
+  "short_name": "MOD STYLE",
+  "description": "اپلیکیشن رزرو نوبت آنلاین آرایشگاه مردانه لوکس مد استایل — استایل خاص، اعتماد به نفس بیشتر.",
+  "lang": "fa-IR",
+  "dir": "rtl",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#050505",
+  "theme_color": "#050505",
+  "categories": ["lifestyle", "beauty"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "رزرو نوبت آنلاین",
+      "short_name": "رزرو نوبت",
+      "url": "/booking",
+      "description": "انتخاب خدمت، تاریخ و ساعت آزاد"
+    },
+    {
+      "name": "نوبت‌های من",
+      "short_name": "نوبت‌ها",
+      "url": "/dashboard",
+      "description": "مشاهده و مدیریت نوبت‌های رزرو شده"
+    }
+  ]
+}
