@@ -1,5 +1,6 @@
 import { and, eq, lte, or } from 'drizzle-orm';
-import { db } from '../db/index.ts';
+import type { PoolClient } from 'pg';
+import { createPool, db } from '../db/index.ts';
 import {
   admins,
   appointments,
@@ -13,9 +14,8 @@ import {
   tehranDateTimeToUtc,
   toPersianDigits,
 } from '../lib/jalali.ts';
+import { PRIMARY_OWNER_PHONE } from './security.ts';
 import { sendSms } from './smsGateway.ts';
-
-const PRIMARY_OWNER_PHONE = '09369165097';
 
 function getBookingLink(): string {
   const base = (process.env.APP_URL || '').replace(/\/+$/, '');
@@ -173,6 +173,8 @@ export async function cancelPendingAppointmentNotifications(
           eq(notificationJobs.appointmentId, appointmentId),
           eq(notificationJobs.status, 'pending'),
           or(
+            eq(notificationJobs.jobType, 'booking_confirmation'),
+            eq(notificationJobs.jobType, 'reschedule'),
             eq(notificationJobs.jobType, 'reminder_20m'),
             eq(notificationJobs.jobType, 'followup'),
           ),
@@ -223,6 +225,15 @@ export async function enqueueCancellationNotification(appointmentId: number) {
 }
 
 let isProcessingQueue = false;
+let schedulerTimer: NodeJS.Timeout | null = null;
+const WORKER_LOCK_KEY = 'modstyle:notifications:worker';
+const MAX_RETRY_ATTEMPTS = 3;
+
+function computeRetrySchedule(attemptNumber: number): Date {
+  // Exponential backoff: 2 minutes after 1st failure, 10 minutes after 2nd failure
+  const delayMs = attemptNumber === 1 ? 2 * 60 * 1000 : 10 * 60 * 1000;
+  return new Date(Date.now() + delayMs);
+}
 
 export async function processDueNotifications(batchSize = 20): Promise<{
   processed: number;
@@ -238,8 +249,23 @@ export async function processDueNotifications(batchSize = 20): Promise<{
   let sent = 0;
   let failed = 0;
   let unconfigured = 0;
+  let acquiredPgLock = false;
+  let lockClient: PoolClient | null = null;
+  let unlockError: Error | undefined;
 
   try {
+    // Acquire cross-instance PostgreSQL session advisory lock on a DEDICATED PoolClient
+    // so pg_advisory_unlock runs on the exact same connection (never orphaned on another pool client).
+    lockClient = await createPool().connect();
+    const lockRes = await lockClient.query<{ locked: boolean }>(
+      'SELECT pg_try_advisory_lock(hashtext($1)) AS locked',
+      [WORKER_LOCK_KEY],
+    );
+    acquiredPgLock = Boolean(lockRes.rows?.[0]?.locked);
+    if (!acquiredPgLock) {
+      return { processed: 0, sent: 0, failed: 0, unconfigured: 0 };
+    }
+
     const now = new Date();
     const dueJobs = await db
       .select()
@@ -321,11 +347,13 @@ export async function processDueNotifications(batchSize = 20): Promise<{
       } else {
         failed++;
         const nextAttempts = job.attempts + 1;
+        const exhausted = nextAttempts >= MAX_RETRY_ATTEMPTS;
         await db
           .update(notificationJobs)
           .set({
-            status: nextAttempts >= 3 ? 'failed' : 'pending',
+            status: exhausted ? 'failed' : 'pending',
             attempts: nextAttempts,
+            scheduledFor: exhausted ? job.scheduledFor : computeRetrySchedule(nextAttempts),
             lastError: result.error || 'SMS send error',
           })
           .where(eq(notificationJobs.id, job.id));
@@ -345,8 +373,45 @@ export async function processDueNotifications(batchSize = 20): Promise<{
   } catch (err) {
     console.error('Error processing notification queue:', err);
   } finally {
+    if (lockClient) {
+      if (acquiredPgLock) {
+        try {
+          await lockClient.query(
+            'SELECT pg_advisory_unlock(hashtext($1))',
+            [WORKER_LOCK_KEY],
+          );
+        } catch (err) {
+          // Destroy this client if unlock fails so PostgreSQL closes the session and frees the lock
+          unlockError = err instanceof Error ? err : new Error('advisory unlock failed');
+          console.error('Failed to release notification advisory lock:', err);
+        }
+      }
+      lockClient.release(unlockError);
+    }
     isProcessingQueue = false;
   }
 
   return { processed, sent, failed, unconfigured };
+}
+
+/**
+ * Starts the persistent server-side notification scheduler.
+ * Jobs live in PostgreSQL so server restarts never lose pending reminders or follow-ups.
+ */
+export function startNotificationScheduler(): void {
+  if (schedulerTimer) return;
+  const rawMs = Number(process.env.NOTIFICATION_POLL_INTERVAL_MS || 60_000);
+  const intervalMs = Number.isFinite(rawMs) && rawMs >= 15_000 ? rawMs : 60_000;
+
+  schedulerTimer = setInterval(() => {
+    void processDueNotifications(25);
+  }, intervalMs);
+  schedulerTimer.unref();
+}
+
+export function stopNotificationScheduler(): void {
+  if (schedulerTimer) {
+    clearInterval(schedulerTimer);
+    schedulerTimer = null;
+  }
 }

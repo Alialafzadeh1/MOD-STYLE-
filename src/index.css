@@ -1,6 +1,80 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Self-hosted & local font declarations for Doran (headings) and Peyda (body).
+   Place your licensed .woff2 files inside /public/fonts/ */
+@font-face {
+  font-family: "Doran";
+  src: local("Doran"), local("Doran Regular"), local("DoranFaNum-Regular"),
+    url("/fonts/Doran-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Doran";
+  src: local("Doran Medium"), local("DoranFaNum-Medium"),
+    url("/fonts/Doran-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Doran";
+  src: local("Doran Bold"), local("DoranFaNum-Bold"),
+    url("/fonts/Doran-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Doran";
+  src: local("Doran ExtraBold"), local("DoranFaNum-ExtraBold"),
+    url("/fonts/Doran-ExtraBold.woff2") format("woff2");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Peyda";
+  src: local("Peyda"), local("Peyda Regular"), local("PeydaWeb-Regular"), local("PeydaFaNum-Regular"),
+    url("/fonts/Peyda-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Peyda";
+  src: local("Peyda Medium"), local("PeydaWeb-Medium"), local("PeydaFaNum-Medium"),
+    url("/fonts/Peyda-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Peyda";
+  src: local("Peyda SemiBold"), local("PeydaWeb-SemiBold"), local("PeydaFaNum-SemiBold"),
+    url("/fonts/Peyda-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Peyda";
+  src: local("Peyda Bold"), local("PeydaWeb-Bold"), local("PeydaFaNum-Bold"),
+    url("/fonts/Peyda-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme {
   --color-obsidian: #050505;
   --color-charcoal: #090909;
@@ -10,13 +84,15 @@
   --color-gold-mustard: #C99A25;
   --color-gold-glow: #FFC451;
   --color-ivory: #F5F1E8;
-  --font-heading-fa: "Doran", "Vazirmatn", system-ui, -apple-system, sans-serif;
-  --font-body-fa: "Ayande", "Vazirmatn", system-ui, -apple-system, sans-serif;
-  --font-display-en: "Cinzel", "Cormorant Garamond", Georgia, serif;
+  --font-heading-fa: "Doran", "Peyda", system-ui, -apple-system, sans-serif;
+  --font-body-fa: "Peyda", "Doran", system-ui, -apple-system, sans-serif;
+  --font-display-en: "Doran", "Peyda", system-ui, -apple-system, sans-serif;
+  --font-sans: "Peyda", "Doran", system-ui, -apple-system, sans-serif;
+  --font-serif: "Doran", "Peyda", system-ui, -apple-system, sans-serif;
 }
 
 @layer base {
-  html {
+  html, body {
     scroll-behavior: smooth;
     background-color: #050505;
     color: #F5F1E8;
@@ -24,31 +100,33 @@
   }
 
   body {
-    background-color: #050505;
-    color: #F5F1E8;
     overflow-x: hidden;
   }
 
-  h1, h2, h3, h4 {
+  h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-heading-fa);
   }
 
   button, a, select, input, textarea {
+    font-family: inherit;
     outline-color: #D6A53B;
   }
 }
 
-.font-en-serif {
-  font-family: var(--font-display-en);
+.font-en-serif,
+.font-fa-heading,
+.font-doran {
+  font-family: var(--font-heading-fa);
 }
 
 .font-en-italic {
-  font-family: "Cormorant Garamond", "Cinzel", Georgia, serif;
+  font-family: var(--font-heading-fa);
   font-style: italic;
 }
 
-.font-fa-heading {
-  font-family: var(--font-heading-fa);
+.font-fa-body,
+.font-peyda {
+  font-family: var(--font-body-fa);
 }
 
 /* Luxury 3D extruded metallic gold text matching reference */

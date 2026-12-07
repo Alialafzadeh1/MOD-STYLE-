@@ -52,6 +52,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const apiFetch = useCallback(
     async <T = unknown,>(url: string, init: RequestInit = {}): Promise<T> => {
       const headers = new Headers(init.headers);
+      if (!headers.has('X-Requested-With')) {
+        headers.set('X-Requested-With', 'XMLHttpRequest');
+      }
       if (!headers.has('Content-Type') && init.body && typeof init.body === 'string') {
         headers.set('Content-Type', 'application/json');
       }
@@ -132,6 +135,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await fetch('/api/auth/logout', {
         method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
         credentials: 'include',
       });
     } catch {

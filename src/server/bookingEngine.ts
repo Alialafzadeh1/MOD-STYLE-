@@ -17,6 +17,7 @@ import {
   minutesToTime,
   timeToMinutes,
 } from '../lib/jalali.ts';
+import { isValidTimeHHmm } from './security.ts';
 
 export interface SlotAvailability {
   startTime: string;
@@ -105,7 +106,7 @@ export async function getSettingsAndHours() {
 }
 
 function generateBookingCode(): string {
-  const num = crypto.randomInt(100000, 999999);
+  const num = crypto.randomInt(100000, 1000000);
   return `MS-${num}`;
 }
 
@@ -321,7 +322,7 @@ export async function createAppointmentTransactional(input: {
   if (!isValidIsoDate(input.appointmentDate)) {
     throw new BookingValidationError('تاریخ انتخاب‌شده معتبر نیست.');
   }
-  if (!/^\d{2}:\d{2}$/.test(input.startTime)) {
+  if (!isValidTimeHHmm(input.startTime)) {
     throw new BookingValidationError('ساعت انتخاب‌شده معتبر نیست.');
   }
 
@@ -466,7 +467,16 @@ export async function createAppointmentTransactional(input: {
     }
 
     const endTime = minutesToTime(reqEnd);
-    const bookingCode = generateBookingCode();
+    let bookingCode = generateBookingCode();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const [collision] = await tx
+        .select({ id: appointments.id })
+        .from(appointments)
+        .where(eq(appointments.bookingCode, bookingCode))
+        .limit(1);
+      if (!collision) break;
+      bookingCode = `MS-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    }
 
     const [created] = await tx
       .insert(appointments)
@@ -500,26 +510,38 @@ export async function rescheduleAppointmentTransactional(input: {
   newDate: string;
   newStartTime: string;
 }) {
+  if (!Number.isSafeInteger(input.appointmentId) || input.appointmentId <= 0) {
+    throw new BookingValidationError('شناسه نوبت نامعتبر است.');
+  }
   if (!isValidIsoDate(input.newDate)) {
     throw new BookingValidationError('تاریخ جدید معتبر نیست.');
   }
-  if (!/^\d{2}:\d{2}$/.test(input.newStartTime)) {
+  if (!isValidTimeHHmm(input.newStartTime)) {
     throw new BookingValidationError('ساعت جدید معتبر نیست.');
   }
 
   return await db.transaction(async (tx) => {
-    const lockKey = `modstyle:slot:${input.newDate}`;
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
-
+    // Lock target appointment row first to prevent concurrent double-reschedule races
     const [existingAppt] = await tx
       .select()
       .from(appointments)
       .where(eq(appointments.id, input.appointmentId))
+      .for('update')
       .limit(1);
 
     if (!existingAppt) {
       throw new BookingValidationError('نوبت مورد نظر یافت نشد.', 404);
     }
+
+    // Acquire advisory locks in deterministic sorted order to prevent cross-date deadlocks
+    const lockDates = Array.from(
+      new Set([existingAppt.appointmentDate, input.newDate]),
+    ).sort();
+    for (const d of lockDates) {
+      const lockKey = `modstyle:slot:${d}`;
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+    }
+
     if (!input.isAdmin && existingAppt.userId !== input.requestingUserId) {
       throw new BookingValidationError('شما اجازه تغییر این نوبت را ندارید.', 403);
     }
@@ -600,6 +622,22 @@ export async function rescheduleAppointmentTransactional(input: {
           ne(appointments.id, existingAppt.id),
         ),
       );
+
+    const userDuplicate = otherAppts.find((a) => {
+      const aStart = timeToMinutes(a.startTime);
+      const aEnd = timeToMinutes(a.endTime);
+      return (
+        aStart < reqEnd &&
+        aEnd > reqStart &&
+        (a.userId === existingAppt.userId || a.customerPhone === existingAppt.customerPhone)
+      );
+    });
+    if (userDuplicate) {
+      throw new BookingValidationError(
+        'مشتری قبلاً در این ساعت یک نوبت فعال دیگر دارد.',
+        409,
+      );
+    }
 
     const occupied = new Set<number>();
     for (const a of otherAppts) {

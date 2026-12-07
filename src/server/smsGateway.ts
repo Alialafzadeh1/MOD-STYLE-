@@ -1,4 +1,18 @@
 import { toE164IranPhone } from '../lib/phone.ts';
+import { isSafePublicWebhookUrl } from './security.ts';
+
+const SMS_FETCH_TIMEOUT_MS = 10_000;
+
+function sanitizeGatewayError(err: unknown, apiKey: string): string {
+  const raw = err instanceof Error ? err.message : 'SMS gateway network error';
+  if (!apiKey) return raw.slice(0, 300);
+  return raw
+    .split(apiKey)
+    .join('[REDACTED]')
+    .split(encodeURIComponent(apiKey))
+    .join('[REDACTED]')
+    .slice(0, 300);
+}
 
 export type SmsProvider =
   | 'kavenegar'
@@ -71,6 +85,7 @@ export async function sendSms(
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: body.toString(),
+          signal: AbortSignal.timeout(SMS_FETCH_TIMEOUT_MS),
         });
         const data = (await resp.json().catch(() => null)) as {
           return?: { status?: number; message?: string };
@@ -102,6 +117,7 @@ export async function sendSms(
             messageText: message,
             mobiles: [phone],
           }),
+          signal: AbortSignal.timeout(SMS_FETCH_TIMEOUT_MS),
         });
         const data = (await resp.json().catch(() => null)) as {
           status?: number;
@@ -134,6 +150,7 @@ export async function sendSms(
             sender,
             message,
           }),
+          signal: AbortSignal.timeout(SMS_FETCH_TIMEOUT_MS),
         });
         const data = (await resp.json().catch(() => null)) as {
           code?: number;
@@ -155,6 +172,13 @@ export async function sendSms(
       }
 
       case 'melipayamak': {
+        if (baseUrl && !isSafePublicWebhookUrl(baseUrl)) {
+          return {
+            ok: false,
+            provider: 'melipayamak',
+            error: 'آدرس پایه درگاه پیامک معتبر یا امن نیست.',
+          };
+        }
         const url =
           baseUrl ||
           `https://console.melipayamak.com/api/send/simple/${encodeURIComponent(apiKey)}`;
@@ -166,6 +190,7 @@ export async function sendSms(
             to: phone,
             text: message,
           }),
+          signal: AbortSignal.timeout(SMS_FETCH_TIMEOUT_MS),
         });
         const data = (await resp.json().catch(() => null)) as {
           recId?: number;
@@ -186,6 +211,13 @@ export async function sendSms(
       }
 
       case 'custom_webhook': {
+        if (!isSafePublicWebhookUrl(baseUrl)) {
+          return {
+            ok: false,
+            provider: 'custom_webhook',
+            error: 'آدرس وب‌هوک پیامک معتبر یا مجاز نیست.',
+          };
+        }
         const resp = await fetch(baseUrl, {
           method: 'POST',
           headers: {
@@ -198,6 +230,7 @@ export async function sendSms(
             sender,
             message,
           }),
+          signal: AbortSignal.timeout(SMS_FETCH_TIMEOUT_MS),
         });
         const data = (await resp.json().catch(() => null)) as {
           id?: string;
@@ -228,7 +261,7 @@ export async function sendSms(
     return {
       ok: false,
       provider: status.provider,
-      error: err instanceof Error ? err.message : 'SMS gateway network error',
+      error: sanitizeGatewayError(err, apiKey),
     };
   }
 }
@@ -266,6 +299,7 @@ export async function sendOtpSms(
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: body.toString(),
+        signal: AbortSignal.timeout(SMS_FETCH_TIMEOUT_MS),
       });
       const data = (await resp.json().catch(() => null)) as {
         return?: { status?: number; message?: string };
@@ -297,6 +331,7 @@ export async function sendOtpSms(
           templateId: Number(process.env.SMS_OTP_TEMPLATE_ID),
           parameters: [{ name: 'CODE', value: code }],
         }),
+        signal: AbortSignal.timeout(SMS_FETCH_TIMEOUT_MS),
       });
       const data = (await resp.json().catch(() => null)) as {
         status?: number;
@@ -323,7 +358,7 @@ export async function sendOtpSms(
     return {
       ok: false,
       provider: status.provider,
-      error: err instanceof Error ? err.message : 'OTP delivery failed',
+      error: sanitizeGatewayError(err, apiKey),
     };
   }
 }
